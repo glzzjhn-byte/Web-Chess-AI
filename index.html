@@ -1,0 +1,498 @@
+<!--
+  =============================================================================
+  WebCHESS - Web Interface
+  =============================================================================
+  Copyright (c) 2026 GlzzJHN
+  Contact: Glzzjhn@gmail.com
+  Origin: Developed by a 2nd-year Computer Engineering student, Philippines
+  
+  DESCRIPTION:
+  This file serves as the frontend client for the custom WebCHESS JavaScript 
+  neural network engine. 
+  
+  TECH STACK:
+  - UI/Component Framework: React 18 (via Babel for in-browser JSX compilation)
+  - Styling: Tailwind CSS
+  - Game State/Logic: Chess.js
+  - AI Engine: Custom chessbot.js implementation
+  
+  Note: The structural layout, React boilerplate, and styling of this interface 
+  were accelerated with the assistance of AI productivity tools, facilitating 
+  rapid prototyping of the visual client.
+  =============================================================================
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web AI Chess</title>
+  <link rel="icon" href="Images/Chess.png" />
+  
+  <!-- Load Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- Load React and ReactDOM -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Load Babel -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- Load chess.js -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+
+  <!-- Load ChessBot -->
+  <script src="./chessbot.js"></script>
+</head>
+<body class="bg-gray-200">
+  <div id="root"></div>
+
+  <!-- React Application -->
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // BoardView component
+    function BoardView({ game, selected, validMoves, lastMove, hintMove, rightClickedSquares, onSquareClick, onRightClick, title, subtitle, flipped }) {
+      const rows = game.board();
+      let ranks = [0, 1, 2, 3, 4, 5, 6, 7];
+      let files = [0, 1, 2, 3, 4, 5, 6, 7];
+      
+      if (flipped) {
+        ranks.reverse();
+        files.reverse();
+      }
+
+      return (
+        <div className="flex flex-col items-center w-full">
+          <h2 className="text-xl sm:text-2xl font-black mb-1 text-gray-800 tracking-tight">{title}</h2>
+          <div className="text-sm font-bold px-3 py-1 mb-3 rounded shadow-sm border bg-white border-gray-300 min-h-[30px]">
+            {subtitle}
+          </div>
+          <div className="w-full max-w-[95vw] sm:max-w-[60vh] aspect-square border-4 sm:border-[8px] border-gray-800 rounded-lg shadow-xl grid grid-cols-8 grid-rows-8 overflow-hidden select-none bg-gray-800">
+            {ranks.map((r) => 
+              files.map((c) => {
+                const piece = rows[r][c];
+                const squareId = String.fromCharCode(97 + c) + (8 - r);
+                const isLightSquare = (r + c) % 2 === 0;
+                
+                const bgClass = isLightSquare ? 'bg-[#eeeed2]' : 'bg-[#769656]';
+                const isSelected = selected === squareId;
+                const isValidMove = validMoves && validMoves.includes(squareId);
+                const isLastMove = lastMove && (lastMove.from === squareId || lastMove.to === squareId);
+                const isKingInCheck = game.in_check() && piece && piece.type === 'k' && piece.color === game.turn();
+            
+                return (
+                  <div
+                    key={squareId}
+                    onClick={() => onSquareClick && onSquareClick(squareId)}
+                    className={`relative flex items-center justify-center ${onSquareClick ? 'cursor-pointer' : ''} ${bgClass}`}
+                  >
+                    {isLastMove && !isSelected && <div className="absolute inset-0 bg-yellow-400 opacity-40 z-10"></div>}
+                    {isSelected && <div className="absolute inset-0 bg-yellow-400 opacity-60 z-10"></div>}
+                    {isKingInCheck && <div className="absolute inset-0 bg-red-600 opacity-60 z-10"></div>}
+                    {isValidMove && (
+                      <div className="absolute inset-0 flex items-center justify-center z-20 pointer-events-none">
+                        {piece ? (
+                          <div className="w-full h-full border-[6px] border-black opacity-20 rounded-full scale-[0.85]"></div>
+                        ) : (
+                          <div className="w-[30%] h-[30%] bg-black opacity-20 rounded-full"></div>
+                        )}
+                      </div>
+                    )}
+                    {piece && (
+                      <img 
+                        src={`https://images.chesscomfiles.com/chess-themes/pieces/neo/150/${piece.color}${piece.type}.png`}
+                        alt={`${piece.color}${piece.type}`}
+                        className="w-[80%] h-[80%] object-contain z-30 drop-shadow-lg" 
+                        draggable="false"
+                      />
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // CodeVisualizer component
+    function CodeVisualizer({ activeStep }) {
+      const segments = [
+        { id: 'bot-makemove', text: "async makeMove(gameContext, onStep, supervisedMove) {\n  if (supervisedMove) {\n    return convertUciToSan(supervisedMove);\n  }\n" },
+        { id: 'bot-for-loop', text: "  for (let stepIndex = 0; stepIndex < availableMoves.length; stepIndex++) {\n    const simulationGame = new window.Chess(gameContext.fen());\n    simulationGame.move(availableMoves[stepIndex]);\n" },
+        { id: 'bot-evaluate', text: "    let isNextTurnMaximizing = simulationGame.turn() === 'w';\n    let depthToSearch = 2;\n    const predictedScore = this.minimax(simulationGame, depthToSearch, -Infinity, Infinity, isNextTurnMaximizing);\n  }\n  return bestMove;\n}\n\n" },
+        { id: 'bot-evaluate-fn', text: "async evaluate(gameContext) {\n  const inputArray = this.boardToInputs(gameContext);\n  const output = await this.brain.forward(inputArray);\n  return output[0];\n}\n\n" },
+        { id: 'nn-forward', text: "async forward(inputArray) {\n  this.activations = [inputArray];\n  let currentActivations = inputArray;\n" },
+        { id: 'nn-for-loop', text: "  for (let layerIndex = 0; layerIndex < this.weights.length; layerIndex++) {\n    this.activations.push(nextActivations);\n  }\n  return currentActivations;\n}" }
+      ];
+
+      return (
+        <div className="flex flex-col w-full h-full min-h-[300px] sm:min-h-[400px] xl:max-h-[60vh] bg-[#0d1117] rounded-xl shadow-2xl border border-gray-800 overflow-hidden relative">
+          <div className="bg-[#161b22] text-gray-400 font-bold px-4 py-3 border-b border-gray-800 flex items-center gap-2">
+            <div className="w-3 h-3 rounded-full bg-red-500"></div>
+            <div className="w-3 h-3 rounded-full bg-yellow-500"></div>
+            <div className="w-3 h-3 rounded-full bg-green-500"></div>
+            <span className="ml-2 text-xs font-mono uppercase tracking-widest text-cyan-500 font-bold">chessbot.js</span>
+          </div>
+          <div className="p-4 font-mono text-[13px] sm:text-sm overflow-auto flex-1 text-gray-500">
+            {segments.map((seg, idx) => (
+              <div 
+                key={idx} 
+                className={`whitespace-pre-wrap transition-all duration-300 rounded-r-md px-3 py-2 border-l-4 ${activeStep === seg.id ? 'bg-cyan-900/20 text-cyan-200 border-cyan-400 bg-gradient-to-r from-cyan-900/40 to-transparent font-semibold z-10 relative' : 'border-transparent'}`}
+              >
+                {seg.text}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function ChessGame() {
+      const [game] = useState(new Chess());
+      const [fen, setFen] = useState(game.fen());
+      const [selected, setSelected] = useState(null);
+      const [validMoves, setValidMoves] = useState([]);
+      const [lastMove, setLastMove] = useState(null);
+
+      const [showHint, setShowHint] = useState(false);
+      const [bestHint, setBestHint] = useState(null);
+      const playerEngineRef = useRef(null);
+      
+      const [isPlayingStockfish, setIsPlayingStockfish] = useState(false);
+      const isPlayingStockfishRef = useRef(false);
+      const [rightClickedSquares, setRightClickedSquares] = useState(new Set());
+      const [playerColor, setPlayerColor] = useState('w');
+      const playerColorRef = useRef('w');
+
+      useEffect(() => {
+        isPlayingStockfishRef.current = isPlayingStockfish;
+      }, [isPlayingStockfish]);
+
+      useEffect(() => {
+        playerColorRef.current = playerColor;
+      }, [playerColor]);
+
+      useEffect(() => {
+        isSupervisedRef.current = isSupervised;
+      }, [isSupervised]);
+
+      const [isTraining, setIsTraining] = useState(false);
+      const [trainGame] = useState(new Chess());
+      const [trainFen, setTrainFen] = useState(trainGame.fen());
+      const [trainLastMove, setTrainLastMove] = useState(null);
+      const [activeStep, setActiveStep] = useState(null);
+      const [generation, setGeneration] = useState(1);
+      const [fastTraining, setFastTraining] = useState(false);
+      const [isSupervised, setIsSupervised] = useState(false);
+      const isSupervisedRef = useRef(false);
+      const botRef = useRef(null);
+      const trainerEngineRef = useRef(null);
+
+      useEffect(() => {
+        if (window.ChessBot && !botRef.current) {
+          botRef.current = new window.ChessBot();
+        }
+        
+        playerEngineRef.current = new Worker('./stockfish.js');
+        playerEngineRef.current.postMessage('uci');
+        playerEngineRef.current.postMessage('isready');
+        
+        trainerEngineRef.current = new Worker('./stockfish.js');
+        trainerEngineRef.current.postMessage('uci');
+        trainerEngineRef.current.postMessage('isready');
+
+        playerEngineRef.current.onmessage = (event) => {
+          const line = event.data;
+          if (line.startsWith('bestmove')) {
+            const move = line.split(' ')[1];
+            if (move && move !== '(none)') {
+              const fromSq = move.substring(0, 2);
+              const toSq = move.substring(2, 4);
+              const prom = move.length > 4 ? move[4] : undefined;
+
+              if (isPlayingStockfishRef.current && game.turn() !== playerColorRef.current) {
+                let moveObj = { from: fromSq, to: toSq };
+                if (prom) moveObj.promotion = prom;
+                
+                const result = game.move(moveObj);
+                if (result) {
+                  setFen(game.fen());
+                  setLastMove({ from: fromSq, to: toSq });
+                  setRightClickedSquares(new Set());
+                }
+              } else {
+                setBestHint({ from: fromSq, to: toSq });
+              }
+            }
+          }
+        };
+        
+        return () => {
+          if (playerEngineRef.current) playerEngineRef.current.terminate();
+          if (trainerEngineRef.current) trainerEngineRef.current.terminate();
+        };
+      }, []);
+
+      // Trigger Stockfish
+      useEffect(() => {
+        if (isPlayingStockfish && game.turn() !== playerColor && !game.game_over()) {
+          setBestHint(null);
+          playerEngineRef.current.postMessage(`position fen ${fen}`);
+          playerEngineRef.current.postMessage('go depth 10'); 
+        } else if (showHint && playerEngineRef.current && !game.game_over()) {
+          setBestHint(null);
+          playerEngineRef.current.postMessage(`position fen ${fen}`);
+          playerEngineRef.current.postMessage('go depth 10');
+        } else {
+          setBestHint(null);
+        }
+      }, [fen, showHint, isPlayingStockfish, playerColor, game]);
+
+      const getStockfishMove = (fen, depth) => {
+        return new Promise((resolve) => {
+          if (!trainerEngineRef.current) return resolve(null);
+          trainerEngineRef.current.onmessage = (e) => {
+            if (e.data.startsWith('bestmove')) {
+              const move = e.data.split(' ')[1];
+              resolve(move && move !== '(none)' ? move : null);
+            }
+          };
+          trainerEngineRef.current.postMessage(`position fen ${fen}`);
+          trainerEngineRef.current.postMessage(`go depth ${depth}`);
+        });
+      };
+
+      useEffect(() => {
+        let active = true;
+
+        const runTrainingLoop = async () => {
+          while (active && isTraining) {
+            if (trainGame.game_over()) {
+              if (botRef.current && typeof botRef.current.learn === 'function') botRef.current.learn(trainGame);
+              if (active) setGeneration(g => g + 1);
+
+              trainGame.reset();
+              setTrainFen(trainGame.fen());
+              setTrainLastMove(null);
+              await new Promise(r => setTimeout(r, 1000));
+            } else {
+              if (botRef.current) {
+                await new Promise(r => setTimeout(r, fastTraining ? 0 : 10));
+
+                let sfMove = null;
+                if (isSupervisedRef.current) {
+                  sfMove = await getStockfishMove(trainGame.fen(), fastTraining ? 1 : 3);
+                }
+
+                const move = await botRef.current.makeMove(trainGame, fastTraining ? null : async (stepId) => {
+                  if (active) setActiveStep(stepId);
+                }, sfMove);
+                
+                if (active) setActiveStep(null);
+
+                if (move && active) {
+                  const moveObj = trainGame.move(move);
+                  setTrainFen(trainGame.fen());
+                  setTrainLastMove({ from: moveObj.from, to: moveObj.to });
+                } else if (active) {
+                  trainGame.reset();
+                }
+              }
+            }
+          }
+        };
+
+        if (isTraining) {
+          runTrainingLoop();
+        }
+
+        return () => {
+          active = false;
+        }
+      }, [isTraining, trainGame]);
+
+      const handleSquareClick = (square) => {
+        if (game.game_over()) return;
+        if (isPlayingStockfish && game.turn() !== playerColor) return;
+
+        setRightClickedSquares(new Set());
+
+        if (!selected) {
+          const piece = game.get(square);
+          if (piece && piece.color === game.turn()) {
+            setSelected(square);
+            setValidMoves(game.moves({ square, verbose: true }).map(m => m.to));
+          }
+        } else {
+          const move = game.move({
+            from: selected,
+            to: square,
+            promotion: 'q'
+          });
+
+          if (move === null) {
+            const piece = game.get(square);
+            if (piece && piece.color === game.turn()) {
+              setSelected(square);
+              setValidMoves(game.moves({ square, verbose: true }).map(m => m.to));
+            } else {
+              setSelected(null);
+              setValidMoves([]);
+            }
+          } else {
+            setSelected(null);
+            setValidMoves([]);
+            setLastMove({ from: move.from, to: move.to });
+            setFen(game.fen());
+          }
+        }
+      };
+
+      const handleRightClick = (square) => {
+        setRightClickedSquares(prev => {
+          const next = new Set(prev);
+          if (next.has(square)) next.delete(square);
+          else next.add(square);
+          return next;
+        });
+      };
+
+      const getGameStatus = (g) => {
+        if (g.in_checkmate()) return "Checkmate! " + (g.turn() === 'w' ? "Black Wins" : "White Wins");
+        if (g.in_draw()) return "Game Over - Draw!";
+        if (g.in_check()) return "Check!";
+        return (g.turn() === 'w' ? "White" : "Black") + " to move";
+      };
+
+      const resetGame = () => {
+        game.reset();
+        setFen(game.fen());
+        setSelected(null);
+        setValidMoves([]);
+        setLastMove(null);
+        setRightClickedSquares(new Set());
+      };
+
+      // Start Stockfish game
+      const startStockfishGame = (color) => {
+        isPlayingStockfishRef.current = true;
+        playerColorRef.current = color;
+        setIsPlayingStockfish(true);
+        setPlayerColor(color);
+        resetGame();
+      };
+
+      const stopStockfishGame = () => {
+        isPlayingStockfishRef.current = false;
+        setIsPlayingStockfish(false);
+      };
+
+      return (
+        <div className={`w-full min-h-screen sm:min-h-0 ${isTraining ? 'max-w-full sm:max-w-[95%]' : 'max-w-full sm:max-w-[70vh]'} mx-auto mt-0 sm:mt-4 md:mt-8 p-3 sm:p-6 md:p-8 bg-gray-50 sm:rounded-2xl shadow-2xl font-sans text-gray-800 border-0 sm:border border-gray-200 transition-all duration-500`}>
+          <div className="flex flex-col md:flex-row justify-between items-center mb-6 gap-4">
+            <h1 className="text-3xl font-black text-gray-800 tracking-tight">Play Chess</h1>
+            <div className="flex flex-wrap gap-2 justify-center md:justify-end w-full md:w-auto">
+              <button onClick={() => setIsTraining(!isTraining)} className={`${isTraining ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'} w-full md:w-auto text-white font-bold px-5 py-2 rounded-lg transition shadow-md`}>
+                {isTraining ? 'Stop Training' : 'Train AI'}
+              </button>
+              {!isPlayingStockfish ? (
+                <>
+                  <button onClick={() => startStockfishGame('w')} className="w-full md:w-auto bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-5 py-2 rounded-lg transition shadow-md">
+                    Play Stockfish (White)
+                  </button>
+                  <button onClick={() => startStockfishGame('b')} className="w-full md:w-auto bg-gray-800 hover:bg-gray-900 text-white font-bold px-5 py-2 rounded-lg transition shadow-md">
+                    Play Stockfish (Black)
+                  </button>
+                </>
+              ) : (
+                <button onClick={stopStockfishGame} className="w-full md:w-auto bg-orange-600 hover:bg-orange-700 text-white font-bold px-5 py-2 rounded-lg transition shadow-md">
+                  Stop vs Stockfish
+                </button>
+              )}
+              <button onClick={() => setShowHint(!showHint)} className={`${showHint ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-slate-600 hover:bg-slate-700'} w-full md:w-auto text-white font-bold px-5 py-2 rounded-lg transition shadow-md`}>
+                {showHint ? 'Hide Hint' : '💡 Show Hint'}
+              </button>
+              <button onClick={resetGame} className="w-full md:w-auto bg-gray-800 text-white font-bold px-5 py-2 rounded-lg hover:bg-gray-900 transition shadow-md">
+                Restart Game
+              </button>
+            </div>
+          </div>
+          
+          {isTraining && (
+            <div className="w-full bg-purple-100 border-l-4 border-purple-500 text-purple-900 p-4 mb-6 rounded shadow-md flex flex-col xl:flex-row justify-between items-start xl:items-center transition-all">
+              <div className="mb-4 xl:mb-0">
+                <p className="font-black text-lg">🧠 Training Neural Network</p>
+                <p className="text-sm font-medium mt-1">
+                  {isSupervised 
+                    ? "Our custom JavaScript Neural Network is learning by being supervised by Stockfish.js locally." 
+                    : "Our custom JavaScript Neural Network is learning from scratch (unsupervised)."}
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row w-full xl:w-auto gap-3">
+                <button 
+                  onClick={() => setIsSupervised(!isSupervised)}
+                  className={`w-full sm:w-auto font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105 ${isSupervised ? 'bg-purple-600 hover:bg-purple-700 text-white' : 'bg-blue-600 hover:bg-blue-700 text-white'}`}
+                >
+                  {isSupervised ? 'Disable Supervision' : 'Enable Supervision'}
+                </button>
+                <button 
+                  onClick={() => setFastTraining(!fastTraining)}
+                  className={`w-full sm:w-auto ${fastTraining ? 'bg-yellow-500 hover:bg-yellow-600 text-gray-900' : 'bg-gray-800 hover:bg-gray-900 text-yellow-400'} font-bold py-2 px-4 rounded-lg shadow-lg transition-transform transform hover:scale-105`}
+                >
+                  {fastTraining ? 'Disable Fast Mode' : '⚡ Enable Fast Mode'}
+                </button>
+              </div>
+            </div>
+          )}
+          
+          <div className={`flex flex-col ${isTraining ? 'xl:flex-row' : ''} gap-8 w-full`}>
+            <div className={`grid grid-cols-1 ${isTraining ? 'md:grid-cols-2' : ''} gap-8 w-full ${isTraining ? 'xl:w-2/3' : ''} justify-items-center`}>
+              <BoardView 
+                game={game} 
+                selected={selected} 
+                validMoves={validMoves} 
+                lastMove={lastMove} 
+                hintMove={showHint ? bestHint : null}
+                rightClickedSquares={rightClickedSquares}
+                onSquareClick={handleSquareClick} 
+                onRightClick={handleRightClick}
+                flipped={playerColor === 'b'}
+                title={isPlayingStockfish ? "You vs Stockfish 10" : "Your Game"}
+                subtitle={getGameStatus(game)}
+              />
+
+              {isTraining && (
+                <BoardView 
+                  game={trainGame} 
+                  selected={null} 
+                  validMoves={[]} 
+                  lastMove={trainLastMove} 
+                  hintMove={null}
+                  rightClickedSquares={null}
+                  onSquareClick={null} 
+                  onRightClick={null}
+                  title={`AI Training (Generation ${generation})`}
+                  subtitle={`Status: ${getGameStatus(trainGame)}`}
+                />
+              )}
+            </div>
+
+            {isTraining && (
+              <div className="w-full xl:w-1/3">
+                <CodeVisualizer activeStep={activeStep} />
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    const rootElement = document.getElementById('root');
+    const root = ReactDOM.createRoot(rootElement);
+    root.render(<ChessGame />);
+  </script>
+</body>
+</html>
